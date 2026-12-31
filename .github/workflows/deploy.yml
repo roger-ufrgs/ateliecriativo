@@ -16,7 +16,9 @@ concurrency:
 
 jobs:
   deploy:
+    name: Deploy em producao
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -26,9 +28,15 @@ jobs:
       PHP_BIN: ${{ secrets.PHP_BIN }}
 
     steps:
+      # 1. Checkout do repositorio
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
 
+      # 2. Configuracao do PHP
       - name: Configurar PHP
         uses: shivammathur/setup-php@v2
         with:
@@ -37,6 +45,7 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      # 3. Dependencias do Laravel
       - name: Instalar dependencias PHP
         run: |
           composer install \
@@ -45,17 +54,20 @@ jobs:
             --no-interaction \
             --optimize-autoloader
 
+      # 4. Configuracao do Node.js
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
 
+      # 5. Compilacao do frontend
       - name: Compilar frontend
         run: |
           npm ci
           npm run build
 
+      # 6. Configuracao da conexao SSH
       - name: Configurar SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
@@ -80,19 +92,27 @@ jobs:
             StrictHostKeyChecking yes
             MACs hmac-sha2-256
             BatchMode yes
+            ConnectTimeout 30
+            ServerAliveInterval 30
+            ServerAliveCountMax 3
           EOF
 
           chmod 600 ~/.ssh/config
 
+      # 7. Validacao do ambiente de producao
       - name: Validar servidor
         run: |
           ssh production "test -d '$DEPLOY_PATH/public_html' &&
             test -f '$DEPLOY_PATH/.env' &&
             '$PHP_BIN' -v"
 
+      # 8. Transferencia dos arquivos da aplicacao
       - name: Transferir aplicacao
         run: |
           rsync -az \
+            --no-owner \
+            --no-group \
+            --omit-dir-times \
             --exclude='/.git/' \
             --exclude='/.github/' \
             --exclude='/.ssh/' \
@@ -104,17 +124,24 @@ jobs:
             --exclude='/storage/logs/*' \
             --exclude='/storage/app/*' \
             --exclude='/storage/framework/sessions/*' \
+            --exclude='/storage/framework/cache/data/*' \
+            --exclude='/storage/framework/views/*' \
             --exclude='/database/*.sqlite' \
             --exclude='/bootstrap/cache/*.php' \
             ./ "production:${DEPLOY_PATH}/"
 
+      # 9. Publicacao dos arquivos publicos
       - name: Publicar arquivos publicos
         run: |
           rsync -az \
+            --no-owner \
+            --no-group \
+            --omit-dir-times \
             --exclude='/storage' \
             --exclude='/hot' \
             public/ "production:${DEPLOY_PATH}/public_html/"
 
+      # 10. Configuracao do Laravel
       - name: Configurar Laravel
         run: |
           ssh production "bash -s -- '$DEPLOY_PATH' '$PHP_BIN'" <<'EOF'
@@ -122,6 +149,8 @@ jobs:
 
           cd "$1"
           PHP="$2"
+
+          echo "Configurando permissoes..."
 
           chmod 600 .env
 
@@ -134,14 +163,29 @@ jobs:
 
           chmod -R u+rwX storage bootstrap/cache
 
+          echo "Limpando cache..."
+
           "$PHP" artisan optimize:clear
+
+          echo "Verificando APP_KEY..."
 
           if grep -q '^APP_KEY=$' .env; then
             "$PHP" artisan key:generate --force
           fi
 
+          echo "Executando migrations..."
+
           "$PHP" artisan migrate --force
+
+          echo "Otimizando Laravel..."
+
           "$PHP" artisan optimize
 
           echo "Deploy concluido com sucesso."
           EOF
+
+      # 11. Finalizacao
+      - name: Finalizar deploy
+        run: |
+          echo "Atelie Criativo publicado com sucesso."
+          echo "URL: https://ateliercriativo.com.br"
