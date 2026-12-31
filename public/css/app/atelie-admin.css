@@ -1,0 +1,57 @@
+
+/* ==========================================
+   ATELIÊ CRIATIVO - TELA DE LOGIN
+   ========================================== */
+
+body.fi-body:has(.fi-simple-layout) {
+    background: linear-gradient(
+        135deg,
+        #FFE0E8 0%,
+        #FFF1F5 35%,
+        #F7F9EB 65%,
+        #A1EBE2 100%
+    );
+
+    min-height: 100vh;
+}
+
+/* Layout de autenticação */
+.fi-simple-layout {
+    background: transparent !important;
+}
+
+/* Card de login */
+.fi-simple-main {
+    background-color: #FFFFFF !important;
+    border: 1px solid #FFC2D6;
+    border-radius: 24px !important;
+    box-shadow: 0 15px 50px rgba(1, 33, 74, 0.10);
+}
+
+/* Logomarca */
+.fi-simple-header .fi-logo {
+    height: 150px !important;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+}
+
+/* Título */
+.fi-simple-header-heading {
+    color: #01214A !important;
+}
+
+/* Botão de autenticação */
+.fi-simple-main .fi-btn {
+    border-radius: 12px;
+}
+
+/* Campos do formulário */
+.fi-simple-main .fi-input-wrp {
+    border-radius: 12px;
+}
+
+/* Links */
+.fi-simple-main a {
+    color: #00A0EE;
+}
