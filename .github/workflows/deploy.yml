@@ -1,0 +1,147 @@
+
+name: Deploy - Atelie Criativo
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_PORT: ${{ secrets.SSH_PORT }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      PHP_BIN: ${{ secrets.PHP_BIN }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, curl, zip, pdo_mysql, bcmath, intl
+          tools: composer:v2
+          coverage: none
+
+      - name: Instalar dependencias PHP
+        run: |
+          composer install \
+            --no-dev \
+            --prefer-dist \
+            --no-interaction \
+            --optimize-autoloader
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Compilar frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Configurar SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          chmod 600 ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/known_hosts
+
+          cat > ~/.ssh/config <<EOF
+          Host production
+            HostName $SSH_HOST
+            User $SSH_USER
+            Port $SSH_PORT
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            MACs hmac-sha2-256
+            BatchMode yes
+          EOF
+
+          chmod 600 ~/.ssh/config
+
+      - name: Validar servidor
+        run: |
+          ssh production "test -d '$DEPLOY_PATH/public_html' &&
+            test -f '$DEPLOY_PATH/.env' &&
+            '$PHP_BIN' -v"
+
+      - name: Transferir aplicacao
+        run: |
+          rsync -az \
+            --exclude='/.git/' \
+            --exclude='/.github/' \
+            --exclude='/.ssh/' \
+            --exclude='/.env' \
+            --exclude='/.env.*' \
+            --exclude='/node_modules/' \
+            --exclude='/public_html/' \
+            --exclude='/tests/' \
+            --exclude='/storage/logs/*' \
+            --exclude='/storage/app/*' \
+            --exclude='/storage/framework/sessions/*' \
+            --exclude='/database/*.sqlite' \
+            --exclude='/bootstrap/cache/*.php' \
+            ./ "production:${DEPLOY_PATH}/"
+
+      - name: Publicar arquivos publicos
+        run: |
+          rsync -az \
+            --exclude='/storage' \
+            --exclude='/hot' \
+            public/ "production:${DEPLOY_PATH}/public_html/"
+
+      - name: Configurar Laravel
+        run: |
+          ssh production "bash -s -- '$DEPLOY_PATH' '$PHP_BIN'" <<'EOF'
+          set -e
+
+          cd "$1"
+          PHP="$2"
+
+          chmod 600 .env
+
+          mkdir -p bootstrap/cache
+          mkdir -p storage/app/public
+          mkdir -p storage/framework/cache/data
+          mkdir -p storage/framework/sessions
+          mkdir -p storage/framework/views
+          mkdir -p storage/logs
+
+          chmod -R u+rwX storage bootstrap/cache
+
+          "$PHP" artisan optimize:clear
+
+          if grep -q '^APP_KEY=$' .env; then
+            "$PHP" artisan key:generate --force
+          fi
+
+          "$PHP" artisan migrate --force
+          "$PHP" artisan optimize
+
+          echo "Deploy concluido com sucesso."
+          EOF
