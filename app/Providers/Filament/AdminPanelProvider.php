@@ -19,8 +19,23 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
+use Filament\Support\Assets\Css;
+use Filament\Support\Facades\FilamentAsset;
+
 class AdminPanelProvider extends PanelProvider
 {
+
+
+       public function boot(): void
+{
+    FilamentAsset::register([
+        Css::make(
+            'atelie-admin',
+            resource_path('css/filament-admin.css')
+        ),
+    ]);
+}
+
     public function panel(Panel $panel): Panel
     {
         return $panel
@@ -28,19 +43,54 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login()
+
+            // Identidade visual
+            ->brandName('Ateliê Criativo Personalizados')
+            ->brandLogo(asset('images/brand/logo.webp'))
+            ->darkModeBrandLogo(asset('images/brand/logo.webp'))
+            ->brandLogoHeight('6rem')
+            ->favicon(asset('images/brand/logo.webp'))
+
+            // Paleta de cores
             ->colors([
-                'primary' => Color::Amber,
+                'primary' => Color::hex('#00A0EE'),
+                'success' => Color::hex('#16856B'),
+                'warning' => Color::hex('#D97706'),
+                'danger' => Color::hex('#DC2626'),
+                'info' => Color::hex('#01214A'),
+                'gray' => Color::Slate,
             ])
-            ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
-            ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
+
+            // Aparência do painel
+            ->darkMode(false)
+            ->sidebarCollapsibleOnDesktop()
+
+            // Recursos administrativos
+            ->discoverResources(
+                in: app_path('Filament/Resources'),
+                for: 'App\Filament\Resources'
+            )
+
+            // Páginas administrativas
+            ->discoverPages(
+                in: app_path('Filament/Pages'),
+                for: 'App\Filament\Pages'
+            )
             ->pages([
                 Dashboard::class,
             ])
-            ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
+
+            // Widgets do Dashboard
+            ->discoverWidgets(
+                in: app_path('Filament/Widgets'),
+                for: 'App\Filament\Widgets'
+            )
             ->widgets([
                 AccountWidget::class,
                 FilamentInfoWidget::class,
             ])
+
+            // Middlewares
             ->middleware([
                 DisableBladeIconComponents::class,
                 EncryptCookies::class,
@@ -52,8 +102,12 @@ class AdminPanelProvider extends PanelProvider
                 SubstituteBindings::class,
                 DispatchServingFilamentEvent::class,
             ])
+
+            // Autenticação administrativa
             ->authMiddleware([
                 Authenticate::class,
             ]);
     }
+
+ 
 }
