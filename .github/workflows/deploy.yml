@@ -28,15 +28,25 @@ jobs:
       PHP_BIN: ${{ secrets.PHP_BIN }}
 
     steps:
-      # 1. Checkout do repositorio
+
+      # ========================================
+      # 1. CHECKOUT DO REPOSITORIO
+      # ========================================
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ref: refs/heads/main
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
-      # 2. Configuracao do PHP
+      - name: Validar repositorio
+        run: |
+          git --version
+          git rev-parse --show-object-format
+          git log -1 --oneline
+
+      # ========================================
+      # 2. CONFIGURACAO DO PHP
+      # ========================================
       - name: Configurar PHP
         uses: shivammathur/setup-php@v2
         with:
@@ -45,7 +55,9 @@ jobs:
           tools: composer:v2
           coverage: none
 
-      # 3. Dependencias do Laravel
+      # ========================================
+      # 3. DEPENDENCIAS DO LARAVEL
+      # ========================================
       - name: Instalar dependencias PHP
         run: |
           composer install \
@@ -54,20 +66,31 @@ jobs:
             --no-interaction \
             --optimize-autoloader
 
-      # 4. Configuracao do Node.js
+      # ========================================
+      # 4. CONFIGURACAO DO NODE.JS
+      # ========================================
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
 
-      # 5. Compilacao do frontend
-      - name: Compilar frontend
+      # ========================================
+      # 5. COMPILACAO DO FRONTEND
+      # ========================================
+      - name: Instalar dependencias frontend
         run: |
-          npm ci
-          npm run build
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
 
-      # 6. Configuracao da conexao SSH
+      - name: Compilar frontend
+        run: npm run build
+
+      # ========================================
+      # 6. CONFIGURACAO SSH
+      # ========================================
       - name: Configurar SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
@@ -76,8 +99,11 @@ jobs:
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
 
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_PRIVATE_KEY" \
+            > ~/.ssh/deploy_key
+
+          printf '%s\n' "$SSH_KNOWN_HOSTS" \
+            > ~/.ssh/known_hosts
 
           chmod 600 ~/.ssh/deploy_key
           chmod 600 ~/.ssh/known_hosts
@@ -99,15 +125,20 @@ jobs:
 
           chmod 600 ~/.ssh/config
 
-      # 7. Validacao do ambiente de producao
+      # ========================================
+      # 7. VALIDACAO DO SERVIDOR
+      # ========================================
       - name: Validar servidor
         run: |
-          ssh production "test -d '$DEPLOY_PATH/public_html' &&
+          ssh production "whoami &&
+            test -d '$DEPLOY_PATH/public_html' &&
             test -f '$DEPLOY_PATH/.env' &&
             '$PHP_BIN' -v"
 
-      # 8. Transferencia dos arquivos da aplicacao
-      - name: Transferir aplicacao
+      # ========================================
+      # 8. TRANSFERENCIA DA APLICACAO
+      # ========================================
+      - name: Transferir aplicacao Laravel
         run: |
           rsync -az \
             --no-owner \
@@ -130,7 +161,9 @@ jobs:
             --exclude='/bootstrap/cache/*.php' \
             ./ "production:${DEPLOY_PATH}/"
 
-      # 9. Publicacao dos arquivos publicos
+      # ========================================
+      # 9. PUBLICACAO DOS ARQUIVOS PUBLICOS
+      # ========================================
       - name: Publicar arquivos publicos
         run: |
           rsync -az \
@@ -141,7 +174,9 @@ jobs:
             --exclude='/hot' \
             public/ "production:${DEPLOY_PATH}/public_html/"
 
-      # 10. Configuracao do Laravel
+      # ========================================
+      # 10. CONFIGURACAO DO LARAVEL
+      # ========================================
       - name: Configurar Laravel
         run: |
           ssh production "bash -s -- '$DEPLOY_PATH' '$PHP_BIN'" <<'EOF'
@@ -150,11 +185,19 @@ jobs:
           cd "$1"
           PHP="$2"
 
+          echo "Validando arquivos..."
+
+          test -f artisan
+          test -f .env
+          test -f vendor/autoload.php
+          test -f public_html/index.php
+
           echo "Configurando permissoes..."
 
           chmod 600 .env
 
           mkdir -p bootstrap/cache
+          mkdir -p storage/app/private
           mkdir -p storage/app/public
           mkdir -p storage/framework/cache/data
           mkdir -p storage/framework/sessions
@@ -163,13 +206,16 @@ jobs:
 
           chmod -R u+rwX storage bootstrap/cache
 
-          echo "Limpando cache..."
+          echo "Limpando cache de configuracao..."
 
-          "$PHP" artisan optimize:clear
+          "$PHP" artisan config:clear
 
           echo "Verificando APP_KEY..."
 
           if grep -q '^APP_KEY=$' .env; then
+            "$PHP" artisan key:generate --force
+          elif ! grep -q '^APP_KEY=' .env; then
+            printf '\nAPP_KEY=\n' >> .env
             "$PHP" artisan key:generate --force
           fi
 
@@ -177,14 +223,24 @@ jobs:
 
           "$PHP" artisan migrate --force
 
+          echo "Limpando caches..."
+
+          "$PHP" artisan optimize:clear
+
           echo "Otimizando Laravel..."
 
           "$PHP" artisan optimize
 
+          echo "Validando Laravel..."
+
+          "$PHP" artisan --version
+
           echo "Deploy concluido com sucesso."
           EOF
 
-      # 11. Finalizacao
+      # ========================================
+      # 11. FINALIZACAO
+      # ========================================
       - name: Finalizar deploy
         run: |
           echo "Atelie Criativo publicado com sucesso."
