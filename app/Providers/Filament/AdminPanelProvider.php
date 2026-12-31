@@ -85,11 +85,7 @@ class AdminPanelProvider extends PanelProvider
                 in: app_path('Filament/Widgets'),
                 for: 'App\Filament\Widgets'
             )
-            ->widgets([
-                AccountWidget::class,
-                FilamentInfoWidget::class,
-            ])
-
+            
             // Middlewares
             ->middleware([
                 DisableBladeIconComponents::class,

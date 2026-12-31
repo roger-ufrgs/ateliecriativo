@@ -89,7 +89,16 @@ jobs:
         run: npm run build
 
       # ========================================
-      # 6. CONFIGURACAO SSH
+      # 6. PUBLICACAO DOS ASSETS DO FILAMENT
+      # ========================================
+      - name: Publicar assets do Filament
+        run: |
+          php artisan filament:assets --no-interaction
+
+          test -f public/css/app/atelie-admin.css
+
+      # ========================================
+      # 7. CONFIGURACAO SSH
       # ========================================
       - name: Configurar SSH
         env:
@@ -126,17 +135,17 @@ jobs:
           chmod 600 ~/.ssh/config
 
       # ========================================
-      # 7. VALIDACAO DO SERVIDOR
+      # 8. VALIDACAO DO SERVIDOR
       # ========================================
       - name: Validar servidor
         run: |
           ssh production "whoami &&
             test -d '$DEPLOY_PATH/public_html' &&
             test -f '$DEPLOY_PATH/.env' &&
-            '$PHP_BIN' -v"
+            '$PHP_BIN' -d pcre.jit=0 -v"
 
       # ========================================
-      # 8. TRANSFERENCIA DA APLICACAO
+      # 9. TRANSFERENCIA DA APLICACAO
       # ========================================
       - name: Transferir aplicacao Laravel
         run: |
@@ -149,6 +158,7 @@ jobs:
             --exclude='/.ssh/' \
             --exclude='/.env' \
             --exclude='/.env.*' \
+            --exclude='/.user.ini' \
             --exclude='/node_modules/' \
             --exclude='/public_html/' \
             --exclude='/tests/' \
@@ -162,7 +172,7 @@ jobs:
             ./ "production:${DEPLOY_PATH}/"
 
       # ========================================
-      # 9. PUBLICACAO DOS ARQUIVOS PUBLICOS
+      # 10. PUBLICACAO DOS ARQUIVOS PUBLICOS
       # ========================================
       - name: Publicar arquivos publicos
         run: |
@@ -170,12 +180,13 @@ jobs:
             --no-owner \
             --no-group \
             --omit-dir-times \
+            --exclude='/.user.ini' \
             --exclude='/storage' \
             --exclude='/hot' \
             public/ "production:${DEPLOY_PATH}/public_html/"
 
       # ========================================
-      # 10. CONFIGURACAO DO LARAVEL
+      # 11. CONFIGURACAO DO LARAVEL
       # ========================================
       - name: Configurar Laravel
         run: |
@@ -185,12 +196,24 @@ jobs:
           cd "$1"
           PHP="$2"
 
+          artisan() {
+            "$PHP" -d pcre.jit=0 artisan "$@" --no-interaction
+          }
+
           echo "Validando arquivos..."
 
           test -f artisan
           test -f .env
           test -f vendor/autoload.php
           test -f public_html/index.php
+
+          echo "Validando configuracao do PHP web..."
+
+          test -f public_html/.user.ini
+
+          grep -Eq \
+            '^[[:space:]]*pcre\.jit[[:space:]]*=[[:space:]]*0[[:space:]]*$' \
+            public_html/.user.ini
 
           echo "Configurando permissoes..."
 
@@ -208,40 +231,50 @@ jobs:
 
           echo "Limpando cache de configuracao..."
 
-          "$PHP" artisan config:clear
+          artisan config:clear
 
           echo "Verificando APP_KEY..."
 
           if grep -q '^APP_KEY=$' .env; then
-            "$PHP" artisan key:generate --force
+            artisan key:generate --force
           elif ! grep -q '^APP_KEY=' .env; then
             printf '\nAPP_KEY=\n' >> .env
-            "$PHP" artisan key:generate --force
+            artisan key:generate --force
           fi
 
           echo "Executando migrations..."
 
-          "$PHP" artisan migrate --force
+          artisan migrate --force
 
           echo "Limpando caches..."
 
-          "$PHP" artisan optimize:clear
+          artisan optimize:clear
 
           echo "Otimizando Laravel..."
 
-          "$PHP" artisan optimize
+          artisan optimize
+
+          echo "Validando assets personalizados..."
+
+          test -f public_html/css/app/atelie-admin.css
+          test -f public_html/images/brand/logo.webp
 
           echo "Validando Laravel..."
 
-          "$PHP" artisan --version
+          artisan --version
+
+          echo "Validando rotas administrativas..."
+
+          artisan route:list --path=admin
 
           echo "Deploy concluido com sucesso."
           EOF
 
       # ========================================
-      # 11. FINALIZACAO
+      # 12. FINALIZACAO
       # ========================================
       - name: Finalizar deploy
         run: |
           echo "Atelie Criativo publicado com sucesso."
           echo "URL: https://ateliercriativo.com.br"
+          echo "Admin: https://ateliercriativo.com.br/admin"
